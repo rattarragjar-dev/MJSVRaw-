@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Video → Filmstrip → RAW</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0e0e0e;
+      color: #eaeaea;
+      padding: 24px;
+    }
+    h1 { font-size: 22px; margin-bottom: 8px; }
+    p { color: #aaa; font-size: 14px; }
+    .panel {
+      border: 1px solid #333;
+      border-radius: 12px;
+      padding: 16px;
+      margin-top: 16px;
+      background: #151515;
+    }
+    label { display: block; margin-top: 12px; font-size: 13px; }
+    input, select, button {
+      margin-top: 6px;
+      background: #222;
+      color: #fff;
+      border: 1px solid #444;
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    button { cursor: pointer; }
+    canvas {
+      margin-top: 16px;
+      max-width: 100%;
+      background: #000;
+      border: 1px solid #333;
+    }
+  </style>
+</head>
+<body>
+
+<h1>Video → Filmstrip → RAW</h1>
+<p>
+  ① 비디오 프레임 추출 → ② 필름 스트립 이미지 생성 → ③ BMP 미리보기 → ④ RAW 파일 출력
+</p>
+
+<div class="panel">
+  <label>Video file (MP4 / WebM)</label>
+  <input type="file" id="videoInput" accept="video/*" />
+
+  <label>Frames per second (FPS)</label>
+  <input type="number" id="fpsInput" value="12" min="1" max="60" />
+
+  <label>Max frames (cap)</label>
+  <input type="number" id="maxFramesInput" value="72" min="1" max="300" />
+
+  <label>Strip direction</label>
+  <select id="direction">
+    <option value="horizontal">Horizontal (recommended)</option>
+    <option value="vertical">Vertical</option>
+  </select>
+
+  <button id="processBtn">Process</button>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<div class="panel">
+  <button id="downloadImage">Download BMP</button>
+  <button id="downloadRAW">Download RAW</button>
+</div>
+
+<script>
+const videoInput = document.getElementById('videoInput');
+const fpsInput = document.getElementById('fpsInput');
+const maxFramesInput = document.getElementById('maxFramesInput');
+const directionSelect = document.getElementById('direction');
+const processBtn = document.getElementById('processBtn');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+let rawBuffer = null;
+
+processBtn.onclick = async () => {
+  const file = videoInput.files[0];
+  if (!file) return alert('Upload a video');
+
+  const video = document.createElement('video');
+  video.src = URL.createObjectURL(file);
+  await video.play();
+  video.pause();
+
+  const fps = Number(fpsInput.value);
+  const maxFrames = Number(maxFramesInput.value);
+  const duration = video.duration;
+  const frameCount = Math.min(Math.floor(duration * fps), maxFrames);
+
+  const frames = [];
+  const tempCanvas = document.createElement('canvas');
+  const tctx = tempCanvas.getContext('2d');
+
+  tempCanvas.width = video.videoWidth;
+  tempCanvas.height = video.videoHeight;
+
+  for (let i = 0; i < frameCount; i++) {
+    video.currentTime = (i / frameCount) * duration;
+    await new Promise(r => video.onseeked = r);
+    tctx.drawImage(video, 0, 0);
+    frames.push(tctx.getImageData(0, 0, tempCanvas.width, tempCanvas.height));
+  }
+
+  const horizontal = directionSelect.value === 'horizontal';
+
+  if (horizontal) {
+    canvas.width = tempCanvas.width * frameCount;
+    canvas.height = tempCanvas.height;
+  } else {
+    canvas.width = tempCanvas.width;
+    canvas.height = tempCanvas.height * frameCount;
+  }
+
+  frames.forEach((frame, i) => {
+    const x = horizontal ? i * tempCanvas.width : 0;
+    const y = horizontal ? 0 : i * tempCanvas.height;
+    ctx.putImageData(frame, x, y);
+  });
+
+  // create RAW buffer (RGB 8bit)
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  rawBuffer = new Uint8Array(img.data.length);
+
+  for (let i = 0; i < img.data.length; i += 4) {
+    rawBuffer[i] = img.data[i];     // R
+    rawBuffer[i + 1] = img.data[i + 1]; // G
+    rawBuffer[i + 2] = img.data[i + 2]; // B
+  }
+
+  alert('Processing complete');
+};
+
+// Download BMP
+document.getElementById('downloadImage').onclick = () => {
+  const link = document.createElement('a');
+  link.download = 'filmstrip.bmp';
+  link.href = canvas.toDataURL('image/bmp');
+  link.click();
+};
+
+// Download RAW
+document.getElementById('downloadRAW').onclick = () => {
+  if (!rawBuffer) return alert('Process first');
+  const blob = new Blob([rawBuffer], { type: 'application/octet-stream' });
+  const link = document.createElement('a');
+  link.download = 'filmstrip.raw';
+  link.href = URL.createObjectURL(blob);
+  link.click();
+};
+</script>
+
+</body>
+</html>
